@@ -1,0 +1,1606 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>REVERSI MASTER — オセロ道場</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Zen+Antique+Soft&family=Noto+Sans+JP:wght@300;400;700&family=Space+Mono:wght@400;700&display=swap');
+
+  :root {
+    --bg: #0a0f0a;
+    --surface: #111811;
+    --surface2: #182018;
+    --green: #1a3a1a;
+    --green-light: #2d5a2d;
+    --accent: #c8f064;
+    --accent2: #64f0a0;
+    --white: #f0f8e8;
+    --text: #c8d8b8;
+    --text-dim: #688068;
+    --border: #2a4a2a;
+    --danger: #f06464;
+    --gold: #f0c840;
+    --hint-s:  #f0d020;  /* 最善手 黄色 */
+    --hint-a:  #64f0a0;  /* 好手 緑 */
+    --hint-b:  #64c8f0;  /* 普通 青 */
+    --hint-c:  #a0a0f0;  /* やや悪 紫 */
+    --hint-ng: #f06464;  /* 危険 赤 */
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font-family: 'Noto Sans JP', sans-serif; }
+
+  body::before {
+    content: ''; position: fixed; inset: 0;
+    background: radial-gradient(ellipse 80% 60% at 20% 20%, rgba(26,58,26,0.4) 0%, transparent 60%),
+                radial-gradient(ellipse 60% 80% at 80% 80%, rgba(26,80,26,0.2) 0%, transparent 60%);
+    pointer-events: none; z-index: 0;
+  }
+
+  /* ===== FIXED HEADER + TABS ===== */
+  #fixed-top {
+    position: fixed; top: 0; left: 0; right: 0; z-index: 50;
+    background: var(--bg); border-bottom: 1px solid var(--border);
+  }
+
+  header { display: none; }
+
+  .logo {
+    font-family: 'Zen Antique Soft', serif;
+    font-size: clamp(1.1rem, 2.5vw, 1.8rem);
+    color: var(--accent); letter-spacing: 0.15em;
+  }
+
+  .logo span {
+    color: var(--text-dim); font-size: 0.42em;
+    font-family: 'Space Mono', monospace;
+    display: inline-block; letter-spacing: 0.25em; margin-left: 6px;
+  }
+
+  .nav-tabs {
+    display: flex; gap: 3px; padding: 4px 10px; overflow-x: auto;
+  }
+
+  .tab-btn {
+    flex: 1; min-width: 68px; padding: 6px 5px; border: none;
+    background: transparent; color: var(--text-dim);
+    font-family: 'Noto Sans JP', sans-serif; font-size: 0.7rem;
+    cursor: pointer; border-radius: 7px; transition: all 0.2s; white-space: nowrap;
+  }
+
+  .tab-btn.active { background: var(--green-light); color: var(--accent); font-weight: 700; }
+  .tab-btn:hover:not(.active) { color: var(--text); background: var(--surface2); }
+  .tab-icon { display: block; font-size: 0.95rem; margin-bottom: 1px; }
+
+  /* ===== GAME PANEL — fixed board top ===== */
+  #panel-game { display: none; }
+  #panel-game.active { display: block; }
+
+  /* 盤面固定エリア */
+  #board-fixed-area {
+    position: fixed; left: 0; right: 0; z-index: 40;
+    background: var(--bg); border-bottom: 2px solid var(--border);
+    display: flex; justify-content: center; align-items: flex-start;
+    gap: 0; padding: 4px 4px;
+  }
+
+  /* スクロールエリア */
+  #board-scroll-area {
+    overflow-y: auto; padding: 10px 12px;
+    /* top / height はJSで設定 */
+  }
+
+  /* ===== OTHER PANELS ===== */
+  .panel { display: none; overflow-y: auto; padding: 10px 12px; /* top/height by JS */ }
+  .panel.active { display: block; }
+
+  /* ===== BOARD ===== */
+  .board-container { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+
+  .board-wrapper {
+    background: var(--green); border: 3px solid var(--border); border-radius: 4px; padding: 3px;
+    box-shadow: 0 0 28px rgba(26,80,26,0.5), inset 0 0 14px rgba(0,0,0,0.3);
+  }
+
+  #board { display: grid; grid-template-columns: repeat(8,1fr); gap: 1px; background: #0a1a0a; }
+
+  .cell {
+    width: clamp(36px, calc((min(100vw, 100vh) - 80px) / 8), 56px); height: clamp(36px, calc((min(100vw, 100vh) - 80px) / 8), 56px);
+    background: var(--green); display: flex; align-items: center; justify-content: center;
+    cursor: pointer; position: relative; transition: background 0.12s;
+  }
+
+  .cell:hover { background: var(--green-light); }
+  .cell.last-move { background: rgba(200,240,100,0.08); }
+  .cell.ai-last-move { background: rgba(100,180,255,0.18); }
+  .cell.ai-last-move .stone { box-shadow: 0 0 0 3px rgba(100,180,255,0.7), 2px 3px 8px rgba(0,0,0,0.5); }
+
+  /* --- hint grades --- */
+  .cell.hint-s::after, .cell.hint-a::after, .cell.hint-b::after,
+  .cell.hint-c::after, .cell.hint-ng::after {
+    content: ''; position: absolute; width: 32%; height: 32%; border-radius: 50%; pointer-events: none;
+  }
+
+  .cell.hint-s  { background: rgba(240,208,32,0.15); }
+  .cell.hint-s::after  { background: var(--hint-s); box-shadow: 0 0 8px var(--hint-s); }
+  .cell.hint-a  { background: rgba(100,240,160,0.09); }
+  .cell.hint-a::after  { background: var(--hint-a); }
+  .cell.hint-b  { background: rgba(100,200,240,0.07); }
+  .cell.hint-b::after  { background: var(--hint-b); }
+  .cell.hint-c  { background: rgba(160,160,240,0.07); }
+  .cell.hint-c::after  { background: var(--hint-c); }
+  .cell.hint-ng { background: rgba(240,100,100,0.09); }
+  .cell.hint-ng::after { background: var(--hint-ng); }
+
+  /* --- trial opp marker --- */
+  .cell.opp-can::after {
+    content: '◆'; position: absolute; font-size: 0.55em; line-height: 1;
+    color: rgba(240,200,64,0.9); text-shadow: 0 0 4px rgba(240,200,64,0.6);
+    pointer-events: none;
+  }
+
+  /* ★ hint と opp-can が同時に付く場合は opp-can 優先 */
+  .cell.opp-can.hint-s::after, .cell.opp-can.hint-a::after,
+  .cell.opp-can.hint-b::after, .cell.opp-can.hint-c::after,
+  .cell.opp-can.hint-ng::after {
+    content: '◆'; background: transparent; box-shadow: none;
+    font-size: 0.55em; color: rgba(240,200,64,0.9);
+  }
+
+  /* --- stones --- */
+  .stone { width: 80%; height: 80%; border-radius: 50%; position: relative; }
+  .stone.black { background: radial-gradient(circle at 35% 35%,#3a3a3a,#0a0a0a); box-shadow: 2px 3px 8px rgba(0,0,0,0.6); }
+  .stone.white { background: radial-gradient(circle at 35% 35%,#ffffff,#d8d8d0); box-shadow: 2px 3px 8px rgba(0,0,0,0.4); }
+  .stone.place { animation: place .3s cubic-bezier(.34,1.56,.64,1); }
+  @keyframes place { 0%{transform:scale(0);opacity:0} 100%{transform:scale(1);opacity:1} }
+
+  /* --- score bar --- */
+  .score-bar { display: flex; align-items: center; gap: 10px; width: 100%; }
+  .score-item { display: flex; align-items: center; gap: 6px; flex: 1; }
+  .score-stone { width: 18px; height: 18px; border-radius: 50%; flex-shrink: 0; }
+  .score-stone.black { background: radial-gradient(circle at 35% 35%,#3a3a3a,#0a0a0a); }
+  .score-stone.white { background: radial-gradient(circle at 35% 35%,#ffffff,#d0d0c8); }
+  .score-num { font-family: 'Space Mono', monospace; font-size: 1.1rem; font-weight: 700; color: var(--white); }
+  .score-label { font-size: 0.6rem; color: var(--text-dim); }
+  .score-divider { font-family: 'Space Mono', monospace; color: var(--text-dim); }
+
+  .turn-indicator { text-align: center; font-size: 0.8rem; color: var(--text-dim); min-height: 22px; }
+  .turn-indicator .current { color: var(--accent); font-weight: 700; }
+
+  .status-msg {
+    display: none; /* ターン表示に統合 */
+  }
+  .status-msg.thinking { display: none; }
+  .status-msg.win  { display: none; }
+  .status-msg.lose { display: none; }
+  .status-msg.trial { display: none; }
+
+  #trial-banner { display: none; } /* ターン欄に統合 */
+
+  /* --- coords --- */
+  .coord-row { display: flex; font-family: 'Space Mono', monospace; font-size: 8px; color: var(--text-dim); margin-bottom: 1px; padding-left: 10px; }
+  .coord-label { width: clamp(36px, calc((min(100vw, 100vh) - 80px) / 8), 56px); text-align: center; }
+  .coord-col { display: flex; flex-direction: column; font-family: 'Space Mono', monospace; font-size: 8px; color: var(--text-dim); margin-right: 1px; }
+  .coord-label-row { height: clamp(36px, calc((min(100vw, 100vh) - 80px) / 8), 56px); display: flex; align-items: center; }
+  .board-with-coords { display: flex; }
+
+  /* ===== RIGHT MINI PANEL ===== */
+  .ctrl-panel { display: flex; flex-direction: column; gap: 8px; min-width: 148px; max-width: 188px; }
+
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 9px; padding: 10px; }
+
+  .card-title {
+    font-family: 'Space Mono', monospace; font-size: 0.6rem; color: var(--text-dim);
+    letter-spacing: 0.18em; text-transform: uppercase; margin-bottom: 8px;
+    padding-bottom: 5px; border-bottom: 1px solid var(--border);
+  }
+
+  .setting-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; font-size: 0.76rem; }
+  .setting-label { color: var(--text-dim); }
+
+  select, button {
+    background: var(--surface2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 5px; padding: 4px 7px; font-family: 'Noto Sans JP', sans-serif;
+    font-size: 0.72rem; cursor: pointer; transition: all 0.2s;
+  }
+
+  select:hover, button:hover { border-color: var(--accent); color: var(--accent); }
+
+  .btn-primary { background: var(--green-light); color: var(--accent); border-color: var(--accent); font-weight: 700; padding: 8px 12px; width: 100%; margin-top: 3px; }
+  .btn-hint    { color: var(--accent2); border-color: var(--accent2); padding: 6px 10px; width: 100%; font-size: 0.72rem; margin-top: 3px; background: transparent; }
+  .btn-trial   { color: var(--accent);  border-color: var(--accent);  padding: 6px 10px; width: 100%; font-size: 0.72rem; margin-top: 3px; background: transparent; }
+  .btn-trial.on { background: rgba(200,240,100,0.14); }
+
+  /* hint legend */
+  .hint-legend { display: flex; flex-wrap: wrap; gap: 5px; }
+  .hint-legend-item { display: flex; align-items: center; gap: 3px; font-size: 0.66rem; color: var(--text-dim); }
+  .leg-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+
+  /* ===== SCROLL AREA CARDS ===== */
+  .scroll-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px,1fr)); gap: 10px; max-width: 700px; margin: 0 auto; }
+
+  .eval-bar-container { background: var(--surface2); border-radius: 3px; height: 9px; overflow: hidden; margin-bottom: 5px; }
+  .eval-bar { height: 100%; background: linear-gradient(90deg,var(--accent2),var(--accent)); transition: width .5s; border-radius: 3px; }
+  .eval-text { display: flex; justify-content: space-between; font-size: 0.67rem; color: var(--text-dim); margin-bottom: 8px; }
+
+  .best-move { background: var(--surface2); border-radius: 5px; padding: 6px 8px; font-size: 0.72rem; margin-bottom: 4px; }
+  .best-move .pos { font-family: 'Space Mono', monospace; font-weight: 700; }
+  .best-move .reason { color: var(--text-dim); font-size: 0.65rem; margin-top: 1px; }
+
+  .history-list { max-height: 160px; overflow-y: auto; font-family: 'Space Mono', monospace; font-size: 0.68rem; }
+  .history-item { display: flex; align-items: center; gap: 5px; padding: 3px 4px; border-radius: 3px; }
+  .history-item:hover { background: var(--surface2); }
+  .move-num { color: var(--text-dim); width: 16px; text-align: right; }
+  .move-stone { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+  .move-pos { color: var(--white); }
+  .move-flipped { color: var(--text-dim); margin-left: auto; }
+
+  #value-board, #strategy-value-board {
+    display: grid; grid-template-columns: repeat(8,1fr); gap: 1px;
+    background: #0a1a0a; width: 100%; max-width: 176px; aspect-ratio: 1; margin: 0 auto;
+  }
+
+  /* ===== RESULT OVERLAY ===== */
+  .result-overlay { display: none; position: fixed; inset: 0; background: rgba(0,0,0,0.8); z-index: 100; align-items: center; justify-content: center; flex-direction: column; gap: 16px; }
+  .result-overlay.active { display: flex; }
+  .result-box { background: var(--surface); border: 2px solid var(--border); border-radius: 14px; padding: 32px 48px; text-align: center; box-shadow: 0 0 50px rgba(200,240,100,0.15); }
+  .result-title { font-family: 'Zen Antique Soft', serif; font-size: 2.4rem; margin-bottom: 5px; }
+  .result-title.win  { color: var(--gold); }
+  .result-title.lose { color: var(--danger); }
+  .result-title.draw { color: var(--accent2); }
+  .result-score { font-family: 'Space Mono', monospace; font-size: 1.2rem; color: var(--text); margin-bottom: 18px; }
+  .result-btns { display: flex; gap: 8px; justify-content: center; }
+
+  .thinking-dots { display: inline-flex; gap: 3px; margin-left: 5px; }
+  .thinking-dots span { width: 4px; height: 4px; border-radius: 50%; background: var(--accent2); animation: dp 1.2s infinite; }
+  .thinking-dots span:nth-child(2) { animation-delay: .2s; }
+  .thinking-dots span:nth-child(3) { animation-delay: .4s; }
+  @keyframes dp { 0%,80%,100%{transform:scale(.6);opacity:.4} 40%{transform:scale(1);opacity:1} }
+
+  /* ===== JOSEKI ===== */
+  .joseki-grid { display: grid; grid-template-columns: repeat(2,1fr); gap: 7px; margin-bottom: 12px; }
+  .joseki-card { background: var(--surface2); border: 1px solid var(--border); border-radius: 7px; padding: 9px; cursor: pointer; transition: all .2s; }
+  .joseki-card:hover, .joseki-card.active { border-color: var(--accent); background: rgba(45,90,45,.3); }
+  .joseki-name { font-family: 'Zen Antique Soft', serif; font-size: 0.9rem; color: var(--white); margin-bottom: 2px; }
+  .joseki-desc { font-size: 0.67rem; color: var(--text-dim); }
+  .joseki-detail { background: var(--surface2); border-radius: 7px; padding: 12px; margin-bottom: 12px; display: none; }
+  .joseki-detail.active { display: block; }
+  .mini-board-container { display: flex; gap: 14px; flex-wrap: wrap; margin-top: 8px; }
+  .mini-board-wrap { text-align: center; }
+  .mini-board-label { font-size: 0.65rem; color: var(--text-dim); margin-bottom: 3px; font-family: 'Space Mono', monospace; }
+  .mini-board { display: grid; grid-template-columns: repeat(8,1fr); gap: 1px; background: #0a1a0a; width: 128px; height: 128px; }
+  .mini-cell { background: var(--green); display: flex; align-items: center; justify-content: center; font-size: 6px; }
+  .mini-cell.mark { background: rgba(200,240,100,.25); font-size: 7px; color: var(--accent); font-weight: bold; }
+  .mini-stone { width: 70%; height: 70%; border-radius: 50%; }
+  .mini-stone.b { background: radial-gradient(circle at 35% 35%,#3a3a3a,#0a0a0a); }
+  .mini-stone.w { background: radial-gradient(circle at 35% 35%,#fff,#d0d0c8); }
+
+  /* ===== STRATEGY ===== */
+  .strategy-title { font-family: 'Zen Antique Soft', serif; font-size: .95rem; color: var(--accent); margin-bottom: 7px; padding-bottom: 4px; border-bottom: 1px solid var(--border); }
+  .tip-item { background: var(--surface2); border-radius: 6px; padding: 9px; margin-bottom: 6px; border-left: 3px solid var(--border); font-size: 0.75rem; line-height: 1.6; transition: border-color .2s; }
+  .tip-item:hover { border-left-color: var(--accent); }
+  .tip-item strong { color: var(--accent2); }
+  .zone-legend { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 7px; }
+  .zone-item { display: flex; align-items: center; gap: 4px; font-size: 0.67rem; color: var(--text-dim); }
+  .zone-dot { width: 9px; height: 9px; border-radius: 2px; flex-shrink: 0; }
+
+  /* ===== REVIEW ===== */
+  .review-board-wrap { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  #review-board { display: grid; grid-template-columns: repeat(8,1fr); gap: 1px; background: #0a1a0a; }
+  .review-controls { display: flex; gap: 5px; flex-wrap: wrap; justify-content: center; }
+  .review-controls button { padding: 5px 10px; font-size: 0.72rem; }
+  .move-timeline { width: 100%; max-width: 440px; overflow-x: auto; padding: 5px 0; }
+  .timeline-track { display: flex; gap: 2px; min-width: max-content; }
+  .timeline-dot { width: 20px; height: 20px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 7px; font-family: 'Space Mono', monospace; cursor: pointer; transition: transform .1s; flex-shrink: 0; }
+  .timeline-dot.b { background: #2a2a2a; border: 2px solid #444; color: #888; }
+  .timeline-dot.w { background: #e0e0d8; border: 2px solid #aaa; color: #444; }
+  .timeline-dot.current { transform: scale(1.3); border-color: var(--accent) !important; }
+  .move-comment { background: var(--surface2); border-radius: 7px; padding: 9px; font-size: 0.75rem; line-height: 1.6; max-width: 440px; width: 100%; }
+  .comment-label { font-family: 'Space Mono', monospace; font-size: 0.62rem; color: var(--text-dim); letter-spacing: .1em; margin-bottom: 4px; }
+
+  /* ===== ACTION BUTTONS ===== */
+  #action-btns {
+    display: flex;
+    gap: 4px;
+    justify-content: center;
+    flex-wrap: nowrap;
+    width: 100%;
+    max-width: 500px;
+    padding: 0 2px;
+  }
+
+  .act-btn {
+    flex: 1;
+    padding: 6px 2px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--surface2);
+    color: var(--text);
+    font-family: 'Noto Sans JP', sans-serif;
+    font-size: 0.68rem;
+    cursor: pointer;
+    transition: all 0.2s;
+    text-align: center;
+    white-space: nowrap;
+  }
+
+  .act-btn:hover { border-color: var(--accent); color: var(--accent); }
+  .act-btn.primary { background: var(--green-light); color: var(--accent); border-color: var(--accent); font-weight: 700; }
+  .act-btn.active  { background: rgba(200,240,100,0.14); color: var(--accent); border-color: var(--accent); }
+  .act-btn .act-icon { display: block; font-size: 1.1rem; margin-bottom: 1px; }
+
+  /* ===== SETTINGS POPUP ===== */
+  #settings-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.6);
+    z-index: 200;
+    align-items: flex-end;
+    justify-content: center;
+  }
+
+  #settings-overlay.active { display: flex; }
+
+  #settings-popup {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 16px 16px 0 0;
+    padding: 20px 20px 32px;
+    width: 100%;
+    max-width: 500px;
+    animation: slideup 0.25s ease;
+  }
+
+  @keyframes slideup {
+    from { transform: translateY(100%); }
+    to   { transform: translateY(0); }
+  }
+
+  #settings-popup .popup-title {
+    font-family: 'Space Mono', monospace;
+    font-size: 0.7rem;
+    color: var(--text-dim);
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    margin-bottom: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  #settings-popup .close-btn {
+    background: none;
+    border: none;
+    color: var(--text-dim);
+    font-size: 1.2rem;
+    cursor: pointer;
+    padding: 0;
+  }
+
+  #settings-popup .close-btn:hover { color: var(--text); }
+
+  .popup-setting-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.85rem;
+  }
+
+  .popup-setting-row:last-child { border-bottom: none; }
+  .popup-setting-label { color: var(--text); }
+
+  #settings-popup select {
+    background: var(--surface2);
+    color: var(--text);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-size: 0.8rem;
+  }
+
+  .hint-legend-popup {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--border);
+  }
+
+  .hint-legend-popup .hint-legend-item {
+    display: flex; align-items: center; gap: 4px;
+    font-size: 0.72rem; color: var(--text-dim);
+  }
+
+  ::-webkit-scrollbar { width: 3px; height: 3px; }
+    ::-webkit-scrollbar { width: 3px; height: 3px; }
+  ::-webkit-scrollbar-track { background: var(--surface); }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+</style>
+</head>
+<body>
+
+<!-- RESULT -->
+<div class="result-overlay" id="result-overlay">
+  <div class="result-box">
+    <div class="result-title" id="result-title">勝利</div>
+    <div class="result-score" id="result-score"></div>
+    <div class="result-btns">
+      <button onclick="startNewGame();document.getElementById('result-overlay').classList.remove('active')">もう一度</button>
+      <button onclick="openReview();document.getElementById('result-overlay').classList.remove('active')">棋譜を見る</button>
+    </div>
+  </div>
+</div>
+
+<!-- FIXED TOP -->
+<div id="fixed-top">
+  <header>
+    <div class="logo">囲碁<span>REVERSI MASTER — オセロ道場</span></div>
+  </header>
+  <nav class="nav-tabs">
+    <button class="tab-btn active" onclick="switchTab('game')"     id="tab-game">    <span class="tab-icon">⚫</span>対局</button>
+    <button class="tab-btn"        onclick="switchTab('joseki')"   id="tab-joseki">  <span class="tab-icon">📖</span>定石</button>
+    <button class="tab-btn"        onclick="switchTab('strategy')" id="tab-strategy"><span class="tab-icon">🎯</span>戦略</button>
+    <button class="tab-btn"        onclick="switchTab('review')"   id="tab-review">  <span class="tab-icon">🔍</span>棋譜</button>
+  </nav>
+</div>
+
+<!-- ===== GAME PANEL ===== -->
+<div id="panel-game" class="active">
+
+  <!-- 設定ポップアップ -->
+  <div id="settings-overlay" onclick="closeSettings(event)">
+    <div id="settings-popup">
+      <div class="popup-title">
+        <span>⚙ 設定</span>
+        <button class="close-btn" onclick="closeSettingsBtn()">✕</button>
+      </div>
+      <div class="popup-setting-row">
+        <span class="popup-setting-label">プレイヤー</span>
+        <select id="player-color">
+          <option value="black">黒（先手）</option>
+          <option value="white">白（後手）</option>
+          <option value="both">両方（自分で打つ）</option>
+        </select>
+      </div>
+      <div class="popup-setting-row">
+        <span class="popup-setting-label">AI の強さ</span>
+        <select id="ai-level" onchange="aiLevel=parseInt(this.value)">
+          <option value="1">★☆☆ 初級</option>
+          <option value="2">★★☆ 中級</option>
+          <option value="3" selected>★★★ 上級</option>
+        </select>
+      </div>
+      <div class="popup-setting-row">
+        <span class="popup-setting-label">ヒント表示</span>
+        <select id="hint-mode" onchange="renderBoard()">
+          <option value="none">なし</option>
+          <option value="legal">合法手のみ</option>
+          <option value="best" selected>優先度付き</option>
+        </select>
+      </div>
+      <div class="hint-legend-popup">
+        <div class="hint-legend-item"><div class="leg-dot" style="background:var(--hint-s)"></div>🟡 最善手</div>
+        <div class="hint-legend-item"><div class="leg-dot" style="background:var(--hint-a)"></div>🟢 好手</div>
+        <div class="hint-legend-item"><div class="leg-dot" style="background:var(--hint-b)"></div>🔵 普通</div>
+        <div class="hint-legend-item"><div class="leg-dot" style="background:var(--hint-c)"></div>🟣 やや悪</div>
+        <div class="hint-legend-item"><div class="leg-dot" style="background:var(--hint-ng)"></div>🔴 危険</div>
+      </div>
+      <button class="btn-primary" onclick="startNewGame();closeSettingsBtn()" style="margin-top:16px;width:100%">🔄 新ゲームを開始</button>
+    </div>
+  </div>
+
+  <!-- 上固定：盤面 -->
+  <div id="board-fixed-area">
+    <div class="board-container">
+      <div class="score-bar">
+        <div class="score-item">
+          <div class="score-stone black"></div>
+          <div><div class="score-label">黒</div><div class="score-num" id="score-black">2</div></div>
+        </div>
+        <div class="score-divider">–</div>
+        <div class="score-item" style="justify-content:flex-end;text-align:right">
+          <div><div class="score-label">白</div><div class="score-num" id="score-white">2</div></div>
+          <div class="score-stone white"></div>
+        </div>
+      </div>
+
+      <div class="board-wrapper">
+        <div class="coord-row">
+          <div style="width:10px"></div>
+          <div class="coord-label">A</div><div class="coord-label">B</div><div class="coord-label">C</div><div class="coord-label">D</div>
+          <div class="coord-label">E</div><div class="coord-label">F</div><div class="coord-label">G</div><div class="coord-label">H</div>
+        </div>
+        <div class="board-with-coords">
+          <div class="coord-col">
+            <div class="coord-label-row">1</div><div class="coord-label-row">2</div><div class="coord-label-row">3</div><div class="coord-label-row">4</div>
+            <div class="coord-label-row">5</div><div class="coord-label-row">6</div><div class="coord-label-row">7</div><div class="coord-label-row">8</div>
+          </div>
+          <div id="board"></div>
+        </div>
+      </div>
+
+      <div class="turn-indicator" id="turn-indicator"><span class="current">黒</span>の番です</div>
+      <div class="status-msg" id="status-msg">ゲームを開始してください</div>
+      <div id="trial-banner">🔍 試し置きON — クリックで仮置き確認。もう一度「試し置き」でOFF</div>
+
+      <!-- アクションボタン -->
+      <div id="action-btns">
+        <button class="act-btn primary" onclick="startNewGame()">
+          <span class="act-icon">🔄</span>新ゲーム
+        </button>
+        <button class="act-btn" onclick="undoMove()">
+          <span class="act-icon">↩</span>戻す
+        </button>
+        <button class="act-btn" onclick="requestHint()">
+          <span class="act-icon">💡</span>ヒント
+        </button>
+        <button class="act-btn" id="trial-btn" onclick="toggleTrialMode()">
+          <span class="act-icon">🔍</span>試し置き
+        </button>
+        <button class="act-btn" onclick="openSettings()">
+          <span class="act-icon">⚙️</span>設定
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 下スクロール：サブ情報 -->
+  <div id="board-scroll-area">
+    <div class="scroll-grid">
+
+      <div class="card">
+        <div class="card-title">AIの評価</div>
+        <div class="eval-bar-container"><div class="eval-bar" id="eval-bar" style="width:50%"></div></div>
+        <div class="eval-text"><span>⚫ 有利</span><span id="eval-num">均等</span><span>⚪ 有利</span></div>
+        <div id="best-moves-list"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">棋譜</div>
+        <div class="history-list" id="history-list"></div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">盤面のポイント</div>
+        <div id="board-tips" style="font-size:.76rem;line-height:1.7;color:var(--text-dim)">ゲーム中にアドバイスが表示されます。</div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">マス目の価値</div>
+        <div id="value-board"></div>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<!-- ===== JOSEKI PANEL ===== -->
+<div class="panel" id="panel-joseki">
+  <h2 style="font-family:'Zen Antique Soft',serif;color:var(--accent);margin-bottom:12px;font-size:1.2rem">主要定石の解説</h2>
+  <div class="joseki-grid">
+    <div class="joseki-card" onclick="showJoseki('tiger')"    id="joseki-tiger">   <div class="joseki-name">虎定石</div>   <div class="joseki-desc">最も一般的な定石</div></div>
+    <div class="joseki-card" onclick="showJoseki('rose')"     id="joseki-rose">    <div class="joseki-name">薔薇定石</div>  <div class="joseki-desc">角取りを誘う積極的定石</div></div>
+    <div class="joseki-card" onclick="showJoseki('snake')"    id="joseki-snake">   <div class="joseki-name">蛇定石</div>   <div class="joseki-desc">終盤に強い縦展開</div></div>
+    <div class="joseki-card" onclick="showJoseki('diagonal')" id="joseki-diagonal"><div class="joseki-name">斜め定石</div> <div class="joseki-desc">対角線展開・読み練習向け</div></div>
+  </div>
+  <div class="joseki-detail" id="joseki-detail">
+    <h3 id="joseki-detail-name" style="font-family:'Zen Antique Soft',serif;color:var(--accent);margin-bottom:5px;font-size:1.05rem"></h3>
+    <p id="joseki-detail-desc" style="font-size:.78rem;color:var(--text-dim);margin-bottom:8px;line-height:1.7"></p>
+    <div class="mini-board-container" id="joseki-boards"></div>
+    <div id="joseki-moves" style="margin-top:8px;font-size:.76rem;color:var(--text-dim);line-height:1.7"></div>
+    <button onclick="loadJosekiToGame()" style="margin-top:8px;color:var(--accent2);border-color:var(--accent2);padding:6px 12px;width:100%">この定石で対局開始</button>
+  </div>
+</div>
+
+<!-- ===== STRATEGY PANEL ===== -->
+<div class="panel" id="panel-strategy">
+  <h2 style="font-family:'Zen Antique Soft',serif;color:var(--accent);margin-bottom:14px;font-size:1.2rem">中級者が押さえるべき戦略</h2>
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px">
+    <div>
+      <div style="margin-bottom:14px"><div class="strategy-title">① 盤面価値マップ</div>
+        <p style="font-size:.72rem;color:var(--text-dim);margin-bottom:8px">数値が高いほど重要。</p>
+        <div id="strategy-value-board"></div>
+        <div class="zone-legend">
+          <div class="zone-item"><div class="zone-dot" style="background:#c8f064"></div>角（最重要）</div>
+          <div class="zone-item"><div class="zone-dot" style="background:#f06464"></div>危険マス</div>
+          <div class="zone-item"><div class="zone-dot" style="background:#64a0f0"></div>辺（好手）</div>
+          <div class="zone-item"><div class="zone-dot" style="background:#888"></div>中央</div>
+        </div>
+      </div>
+      <div style="margin-bottom:14px"><div class="strategy-title">② 序盤の原則</div>
+        <div class="tip-item"><strong>内側に打て</strong>：序盤は中央寄りに展開する</div>
+        <div class="tip-item"><strong>少なく取れ</strong>：序盤の大量取りは相手に手を与える</div>
+        <div class="tip-item"><strong>辺は後で</strong>：辺の確定石は終盤まで待つほうが効果的</div>
+      </div>
+    </div>
+    <div>
+      <div style="margin-bottom:14px"><div class="strategy-title">③ 中盤の重要概念</div>
+        <div class="tip-item"><strong>パリティ</strong>：空きマスが偶数個の領域は後手が最後に打てる</div>
+        <div class="tip-item"><strong>テンポ</strong>：相手にパスをさせる状況を作ると有利</div>
+        <div class="tip-item"><strong>ウェッジ</strong>：相手の辺の石の間に割り込む技術</div>
+        <div class="tip-item"><strong>スタビリティ</strong>：確定石の数が最終優劣を決める</div>
+      </div>
+      <div><div class="strategy-title">④ 終盤の技術</div>
+        <div class="tip-item"><strong>完全読み</strong>：残り10手から全手を読み切る</div>
+        <div class="tip-item"><strong>空点読み</strong>：正確な石数より「空点の分割」を重視</div>
+        <div class="tip-item"><strong>最後の一手</strong>：パス発生で損をする場合がある</div>
+      </div>
+    </div>
+    <div>
+      <div style="margin-bottom:14px"><div class="strategy-title">⑤ 角と辺の扱い方</div>
+        <div class="tip-item"><strong>X打ち・C打ちの危険</strong>：角の斜め隣・辺の一手前は角を与えやすい</div>
+        <div class="tip-item"><strong>辺の確定</strong>：端列確定→角まで連鎖確定することも</div>
+        <div class="tip-item"><strong>角の価値は不変</strong>：一度取れば永久に確定石</div>
+      </div>
+      <div><div class="strategy-title">⑥ 練習の指針</div>
+        <div class="tip-item"><strong>上級AIとの対局</strong>：強いAIで判断力が向上する</div>
+        <div class="tip-item"><strong>定石の暗記より理解</strong>：なぜその手を打つのかを理解</div>
+        <div class="tip-item"><strong>棋譜の振り返り</strong>：悪手を特定し最善手と比較する</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- ===== REVIEW PANEL ===== -->
+<div class="panel" id="panel-review">
+  <h2 style="font-family:'Zen Antique Soft',serif;color:var(--accent);margin-bottom:12px;font-size:1.2rem">棋譜解析・振り返り</h2>
+  <div style="display:grid;grid-template-columns:auto 1fr;gap:18px;align-items:start">
+    <div class="review-board-wrap">
+      <div id="review-board"></div>
+      <div class="review-controls">
+        <button onclick="reviewGo(0)">⏮</button>
+        <button onclick="reviewGo(reviewPos-1)">◀</button>
+        <button onclick="reviewGo(reviewPos+1)">▶</button>
+        <button onclick="reviewGo(999)">⏭</button>
+      </div>
+      <div class="move-timeline"><div class="timeline-track" id="timeline-track"></div></div>
+    </div>
+    <div>
+      <div class="move-comment" id="move-comment">
+        <div class="comment-label">MOVE ANALYSIS</div>
+        <div id="comment-text">対局後に棋譜解析を開始してください。</div>
+      </div>
+      <div class="card" style="margin-top:8px">
+        <div class="card-title">形勢グラフ</div>
+        <canvas id="eval-chart" width="300" height="90" style="width:100%;max-width:300px"></canvas>
+      </div>
+      <div class="card" style="margin-top:8px">
+        <div class="card-title">対局サマリー</div>
+        <div id="game-summary" style="font-size:.76rem;line-height:1.8;color:var(--text-dim)">まだ対局データがありません。</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ========================================
+// CONSTANTS
+// ========================================
+const EMPTY = 0, BLACK = 1, WHITE = 2, BOTH = 0;  // BOTH=両対局モード（playerColor=0で判定）
+const DIRS = [[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+const COLS = 'ABCDEFGH';
+
+// 位置評価テーブル（表示・参照用にのみ使用）
+const VALUE_MAP = [
+  [100,-20,10, 5, 5,10,-20,100],
+  [-20,-50,-2,-2,-2,-2,-50,-20],
+  [ 10, -2, 5, 1, 1, 5, -2, 10],
+  [  5, -2, 1, 0, 0, 1, -2,  5],
+  [  5, -2, 1, 0, 0, 1, -2,  5],
+  [ 10, -2, 5, 1, 1, 5, -2, 10],
+  [-20,-50,-2,-2,-2,-2,-50,-20],
+  [100,-20,10, 5, 5,10,-20,100]
+];
+
+// ========================================
+// STATE
+// ========================================
+let board = [], currentTurn = BLACK, playerColor = BLACK;
+let gameHistory = [], moveHistory = [], reviewStates = [], reviewMoves = [];
+let gameOver = false, aiLevel = 3, reviewPos = 0;
+let trialMode = false, trialCell = null;
+let hintActive = false, hintScores = [];
+
+// ========================================
+// CORE
+// ========================================
+function initBoard() {
+  board = Array(8).fill(null).map(()=>Array(8).fill(EMPTY));
+  board[3][3]=WHITE; board[3][4]=BLACK; board[4][3]=BLACK; board[4][4]=WHITE;
+  currentTurn=BLACK; gameOver=false;
+  moveHistory=[]; gameHistory=[];
+  reviewStates=[copyBoard(board)]; reviewMoves=[];
+  trialCell=null; hintActive=false; hintScores=[];
+}
+
+function copyBoard(b){ return b.map(r=>[...r]); }
+
+function getFlips(b,r,c,color){
+  const flips=[];
+  for(const[dr,dc]of DIRS){
+    let nr=r+dr,nc=c+dc,tmp=[];
+    while(nr>=0&&nr<8&&nc>=0&&nc<8&&b[nr][nc]===3-color){tmp.push([nr,nc]);nr+=dr;nc+=dc;}
+    if(tmp.length>0&&nr>=0&&nr<8&&nc>=0&&nc<8&&b[nr][nc]===color)flips.push(...tmp);
+  }
+  return flips;
+}
+
+function getLegalMoves(b,color){
+  const moves=[];
+  for(let r=0;r<8;r++)for(let c=0;c<8;c++)if(b[r][c]===EMPTY&&getFlips(b,r,c,color).length>0)moves.push([r,c]);
+  return moves;
+}
+
+function makeMove(b,r,c,color){
+  const flips=getFlips(b,r,c,color);
+  if(!flips.length)return 0;
+  b[r][c]=color;
+  flips.forEach(([fr,fc])=>b[fr][fc]=color);
+  return flips.length;
+}
+
+function countStones(b){
+  let black=0,white=0;
+  for(let r=0;r<8;r++)for(let c=0;c<8;c++){if(b[r][c]===BLACK)black++;else if(b[r][c]===WHITE)white++;}
+  return{black,white};
+}
+
+// ========================================
+// AI  —  強化版 negamax（BLACK絶対視点評価）
+// ========================================
+
+function countEmpty(b){
+  let n=0;for(let r=0;r<8;r++)for(let c=0;c<8;c++)if(b[r][c]===EMPTY)n++;return n;
+}
+
+// 位置評価テーブル
+const POS_TABLE=[
+  [120,-20,20, 5, 5,20,-20,120],
+  [-20,-40,-5,-5,-5,-5,-40,-20],
+  [ 20, -5,15, 3, 3,15, -5, 20],
+  [  5, -5, 3, 3, 3, 3, -5,  5],
+  [  5, -5, 3, 3, 3, 3, -5,  5],
+  [ 20, -5,15, 3, 3,15, -5, 20],
+  [-20,-40,-5,-5,-5,-5,-40,-20],
+  [120,-20,20, 5, 5,20,-20,120]
+];
+
+// 確定石カウント（繰り返し伝播）
+function countStable(b, color){
+  const stable=Array(8).fill(null).map(()=>Array(8).fill(false));
+  let changed=true;
+  while(changed){
+    changed=false;
+    for(let r=0;r<8;r++){
+      for(let c=0;c<8;c++){
+        if(stable[r][c]||b[r][c]!==color)continue;
+        const axes=[[[0,-1],[0,1]],[[-1,0],[1,0]],[[-1,-1],[1,1]],[[-1,1],[1,-1]]];
+        let ok=true;
+        for(const[[dr1,dc1],[dr2,dc2]] of axes){
+          const chk=(dr,dc)=>{let nr=r+dr,nc=c+dc;while(nr>=0&&nr<8&&nc>=0&&nc<8){if(b[nr][nc]===EMPTY)return false;if(stable[nr][nc])return true;nr+=dr;nc+=dc;}return true;};
+          if(!chk(dr1,dc1)&&!chk(dr2,dc2)){ok=false;break;}
+        }
+        if(ok){stable[r][c]=true;changed=true;}
+      }
+    }
+  }
+  let cnt=0;for(let r=0;r<8;r++)for(let c=0;c<8;c++)if(stable[r][c])cnt++;return cnt;
+}
+
+// ★ 絶対評価関数：BLACK視点の固定スコアを返す
+// negamax側でcolorに応じて符号を反転して使う
+function evalAbs(b){
+  const e=countEmpty(b);
+  const {black,white}=countStones(b);
+  const bm=getLegalMoves(b,BLACK).length;
+  const wm=getLegalMoves(b,WHITE).length;
+
+  // ゲーム終了
+  if(bm===0&&wm===0) return (black-white)*10000;
+
+  let score=0;
+
+  // 位置評価
+  for(let r=0;r<8;r++)for(let c=0;c<8;c++){
+    if(b[r][c]===BLACK)score+=POS_TABLE[r][c];
+    else if(b[r][c]===WHITE)score-=POS_TABLE[r][c];
+  }
+
+  // モビリティ
+  if(bm+wm>0) score+=(bm-wm)/(bm+wm)*100*(e>40?5:e>20?8:3);
+
+  // 確定石
+  const bs=countStable(b,BLACK), ws=countStable(b,WHITE);
+  score+=(bs-ws)*20;
+
+  // 終盤は石数差を重視
+  if(e<=16) score+=(black-white)*(16-e)*3;
+
+  return score;
+}
+
+// 後方互換（evalBar用）
+function evalBoard(b,color){
+  const v=evalAbs(b);
+  return color===BLACK?v:-v;
+}
+function evalForColor(b,color){ return evalBoard(b,color); }
+
+// negamax: color視点スコアを返す
+function negamax(b,depth,alpha,beta,color){
+  const moves=getLegalMoves(b,color);
+
+  // 両者パス → 終了
+  if(!moves.length&&!getLegalMoves(b,3-color).length){
+    return color===BLACK?evalAbs(b):-evalAbs(b);
+  }
+  // 自分だけパス
+  if(!moves.length) return -negamax(b,depth,-beta,-alpha,3-color);
+  // 葉ノード
+  if(depth===0) return color===BLACK?evalAbs(b):-evalAbs(b);
+
+  // 手の並び替え（良い手を先に→枝刈り効率UP）
+  const ordered=moves.map(([r,c])=>({r,c,v:POS_TABLE[r][c]})).sort((a,b)=>b.v-a.v);
+
+  let best=-Infinity;
+  for(const{r,c}of ordered){
+    const nb=copyBoard(b);
+    makeMove(nb,r,c,color);
+    const score=-negamax(nb,depth-1,-beta,-alpha,3-color);
+    if(score>best){
+      best=score;
+      if(best>alpha) alpha=best;
+      if(alpha>=beta) break;
+    }
+  }
+  return best;
+}
+
+function getBestMove(b,color,depth){
+  const moves=getLegalMoves(b,color);
+  if(!moves.length)return null;
+  const scored=moves.map(([r,c])=>{
+    const nb=copyBoard(b);makeMove(nb,r,c,color);
+    let s=-negamax(nb,depth-1,-Infinity,Infinity,3-color);
+    if(aiLevel===1)s+=(Math.random()-.5)*400*(color===BLACK?1:-1);
+    else if(aiLevel===2)s+=(Math.random()-.5)*100*(color===BLACK?1:-1);
+    return{r,c,score:s};
+  });
+  scored.sort((a,b)=>b.score-a.score);
+  return{move:[scored[0].r,scored[0].c],scored};
+}
+
+// 空きマス数に応じて深さを動的に調整
+function getDepth(l){
+  const e=countEmpty(board);
+  if(e<=10)return 10;
+  if(e<=20)return 7;
+  return l===1?2:l===2?4:6;
+}
+// ========================================
+// HINT GRADES  —  スコアのみで判定（位置の先入観なし）
+// ========================================
+function calcHintScores() {
+  const target = playerColor === null ? currentTurn : playerColor; // 両対局モードはcurrentTurn視点
+  const moves = getLegalMoves(board, target);
+  if (!moves.length) { hintScores = []; return; }
+  const depth = getDepth(aiLevel); // AIと同じ深さで読む
+
+  const scored = moves.map(([r, c]) => {
+    const nb = copyBoard(board);
+    makeMove(nb, r, c, target);
+    const s = -negamax(nb, depth - 1, -Infinity, Infinity, 3 - target);
+    return { r, c, score: s };
+  });
+  scored.sort((a, b) => b.score - a.score);
+
+  const best  = scored[0].score;
+  const worst = scored[scored.length - 1].score;
+  const range = best - worst;
+
+  // 最善手(同スコア含む)はS、他はスコア比率でA/B/C/NG
+  const topScore = scored[0].score;
+  const threshold = range < 8 ? 0 : range * 0.04;
+  hintScores = scored.map(m => {
+    let grade;
+    if (m.score >= topScore - threshold) {
+      grade = 's'; // 最善手（同等評価含む）
+    } else if (range < 8) {
+      grade = 'b'; // 差がほぼない
+    } else {
+      const ratio = (m.score - worst) / range;
+      grade = ratio >= 0.65 ? 'a'
+            : ratio >= 0.35 ? 'b'
+            : ratio >= 0.15 ? 'c'
+            : 'ng';
+    }
+    return { r: m.r, c: m.c, grade, score: m.score };
+  });
+}
+
+function getMoveReason(r, c) {
+  const target = playerColor === null ? currentTurn : playerColor;
+  const flips = getFlips(board, r, c, target);
+  const nb = copyBoard(board); makeMove(nb, r, c, target);
+  const oppCount = getLegalMoves(nb, 3 - target).length;
+  const corners = [[0,0],[0,7],[7,0],[7,7]];
+  const isCorner = corners.some(([cr,cc])=>cr===r&&cc===c);
+  if(isCorner) return `🏆 角！確定石になる（相手の着手${oppCount}マス）`;
+  return `✨ 最善手 — ${flips.length}枚返せる、相手の着手${oppCount}マス`;
+}
+
+// ========================================
+// RENDER
+// ========================================
+function renderBoard(){
+  const boardEl=document.getElementById('board');
+  boardEl.innerHTML='';
+  const hintMode=document.getElementById('hint-mode').value;
+  const legalMoves=getLegalMoves(board,currentTurn);
+  const legalSet=new Set(legalMoves.map(([r,c])=>`${r},${c}`));
+  const lastMove=moveHistory.length>0?moveHistory[moveHistory.length-1]:null;
+
+  // 試し置き: 相手の合法手 & 返る石
+  let trialOppSet=new Set(), trialFlipSet=new Set();
+  if(trialMode&&trialCell){
+    const tb=copyBoard(board);
+    const trialColor=playerColor===null?currentTurn:playerColor;
+    const flips=getFlips(tb,trialCell.r,trialCell.c,trialColor);
+    makeMove(tb,trialCell.r,trialCell.c,trialColor);
+    flips.forEach(([fr,fc])=>trialFlipSet.add(`${fr},${fc}`));
+    getLegalMoves(tb,3-trialColor).forEach(([r,c])=>trialOppSet.add(`${r},${c}`));
+  }
+
+  // ヒントマップ
+  const hintMap=new Map();
+  if(hintActive){
+    hintScores.forEach(h=>hintMap.set(`${h.r},${h.c}`,h.grade));
+  } else if(hintMode==='best'&&(playerColor===null||currentTurn===playerColor)){
+    // 常時優先度表示モード（両対局モードは常に表示）
+    calcHintScores();
+    hintScores.forEach(h=>hintMap.set(`${h.r},${h.c}`,h.grade));
+  } else if(hintMode==='legal'&&(playerColor===null||currentTurn===playerColor)){
+    legalMoves.forEach(([r,c])=>hintMap.set(`${r},${c}`,'b'));
+  }
+
+  for(let r=0;r<8;r++){
+    for(let c=0;c<8;c++){
+      const cell=document.createElement('div');
+      cell.className='cell';
+      const key=`${r},${c}`;
+
+      if(lastMove&&lastMove.r===r&&lastMove.c===c){
+        // AI対戦モードでAIが打った手を青くハイライト
+        const isAiMove=playerColor!==null&&lastMove.color!==playerColor;
+        cell.classList.add(isAiMove?'ai-last-move':'last-move');
+      }
+
+      if(board[r][c]!==EMPTY){
+        const stone=document.createElement('div');
+        stone.className='stone '+(board[r][c]===BLACK?'black':'white');
+        // 試し置きで返される石をハイライト
+        if(trialMode&&trialCell&&trialFlipSet.has(key)){
+          stone.style.opacity='0.45';
+          stone.style.outline='2px dashed #f0c840';
+          stone.style.borderRadius='50%';
+        }
+        cell.appendChild(stone);
+      } else {
+        // 試し置き: 仮石
+        if(trialMode&&trialCell&&trialCell.r===r&&trialCell.c===c){
+          const stone=document.createElement('div');
+          const tc=playerColor===null?currentTurn:playerColor;
+          stone.className='stone '+(tc===BLACK?'black':'white');
+          stone.style.opacity='0.5';
+          stone.style.outline='2px dashed var(--accent)';
+          stone.style.borderRadius='50%';
+          cell.appendChild(stone);
+        }
+
+        // 試し置き後: 相手の着手可能マス
+        if(trialMode&&trialCell&&trialOppSet.has(key)){
+          cell.classList.add('opp-can');
+        }
+
+        // 通常ヒント（試し置き仮石なし時のみ）
+        if(!trialCell&&hintMap.has(key)){
+          cell.classList.add('hint-'+hintMap.get(key));
+        }
+      }
+
+      // クリックイベント
+      if(!gameOver&&board[r][c]===EMPTY&&(playerColor===null||currentTurn===playerColor)){
+        if(trialMode){
+          // 試し置きON中: クリックで仮置き確認（実際には置かない）
+          cell.addEventListener('click',()=>setTrialCell(r,c));
+          cell.style.cursor='crosshair';
+        } else {
+          cell.addEventListener('click',()=>playerMove(r,c));
+        }
+      }
+      boardEl.appendChild(cell);
+    }
+  }
+
+  const{black,white}=countStones(board);
+  document.getElementById('score-black').textContent=black;
+  document.getElementById('score-white').textContent=white;
+
+  const turnEl=document.getElementById('turn-indicator');
+  if(!gameOver){
+    let whose;
+    if(playerColor===null){
+      whose=currentTurn===BLACK?'黒':'白';
+    } else {
+      whose=currentTurn===playerColor
+        ?(playerColor===BLACK?'黒（あなた）':'白（あなた）')
+        :(currentTurn===BLACK?'黒（AI）':'白（AI）');
+    }
+    turnEl.innerHTML=`<span class="current">${whose}</span>の番です`;
+  }
+
+  updateEvalBar();
+  updateBoardTips();
+  renderValueBoard();
+}
+
+// ========================================
+// TRIAL MODE
+// ========================================
+function toggleTrialMode(){
+  trialMode=!trialMode;
+  trialCell=null;
+  hintActive=false;
+  const btn=document.getElementById('trial-btn');
+  const banner=document.getElementById('trial-banner');
+  if(trialMode){
+    btn.classList.add('active'); btn.innerHTML='<span class="act-icon">✕</span>試し置き';
+    banner.classList.add('active');
+    setStatus('🔍 試し置きON: クリックで仮置き確認。もう一度「試し置き」でOFF','trial');
+  } else {
+    btn.classList.remove('active'); btn.innerHTML='<span class="act-icon">🔍</span>試し置き';
+    banner.classList.remove('active');
+    setStatus('あなたの番です');
+  }
+  renderBoard();
+}
+
+function setTrialCell(r,c){
+  const color=playerColor===null?currentTurn:playerColor;
+  const flips=getFlips(board,r,c,color);
+  if(!flips.length){
+    // 置けないマスをクリック → 仮置き解除
+    trialCell=null;
+    setStatus('🔍 試し置きON: 合法手をクリックで仮置き確認','trial');
+    renderBoard();
+    return;
+  }
+  if(trialCell&&trialCell.r===r&&trialCell.c===c){
+    // 同じマスを2クリック → 実際に置く（試し置きモードは維持）
+    trialCell=null;
+    hintActive=false; hintScores=[];
+    applyMove(r,c,playerColor);
+    afterMove();
+    return;
+  } else {
+    // 別のマスをクリック → 仮置きを更新して相手の手を表示
+    trialCell={r,c};
+    const tb=copyBoard(board);
+    makeMove(tb,r,c,color);
+    const oppMoves=getLegalMoves(tb,3-color);
+    const pos=COLS[c]+(r+1);
+    const oppCount=oppMoves.length;
+    const flipCount=flips.length;
+    let msg=`🔍 <strong style="color:var(--accent)">${pos}</strong>: ${flipCount}枚返せる`;
+    if(oppCount===0) msg+=` — <strong style="color:var(--gold)">相手パス！</strong>`;
+    else msg+=` — 相手の着手可能数: <strong style="color:var(--gold)">${oppCount}</strong> マス`;
+    setStatus(msg,'trial');
+  }
+  renderBoard();
+}
+
+
+// ========================================
+// EVAL & TIPS
+// ========================================
+function updateEvalBar(){
+  const score=evalBoard(board,playerColor);
+  const pct=Math.min(Math.max(50+score/4,5),95);
+  document.getElementById('eval-bar').style.width=pct+'%';
+  document.getElementById('eval-num').textContent=score>20?'有利':score<-20?'不利':'均等';
+
+  // ベスト手候補：プレイヤーのターン時のみ計算（AI思考中は実行しない）
+  const listEl=document.getElementById('best-moves-list');
+  if((playerColor===null||currentTurn===playerColor)&&!gameOver){
+    calcHintScores();
+  }
+  if(hintScores.length){
+    listEl.innerHTML=hintScores.slice(0,3).map((m,i)=>{
+      const pos=COLS[m.c]+(m.r+1);
+      const gradeLabel={'s':'✨S','a':'👍A','b':'➡B','c':'⚠C','ng':'❌NG'}[m.grade]||'';
+      return`<div class="best-move">
+        <span class="pos" style="color:var(--accent)">${i+1}. ${pos}</span>
+        <span style="font-size:.65rem;margin-left:4px;color:var(--text-dim)">${gradeLabel}</span>
+        <div class="reason">${getMoveReason(m.r,m.c)}</div>
+      </div>`;
+    }).join('');
+  }
+}
+
+function updateBoardTips(){
+  const{black,white}=countStones(board);
+  const total=black+white;
+  let tips=total<20?'📌 序盤：中央を制圧。辺・角は慌てず。':total<48?'📌 中盤：相手の手数を減らす着手を意識して。':'📌 終盤：できれば全手を読み切って。角・辺の確定を優先。';
+  const corners=[[0,0],[0,7],[7,0],[7,7]];
+  const my=corners.filter(([r,c])=>board[r][c]===playerColor).length;
+  const op=corners.filter(([r,c])=>board[r][c]===3-playerColor).length;
+  if(my>0)tips+=`<br>🏆 角 ${my} つ確保`;
+  if(op>0)tips+=`<br>⚠ 相手が角 ${op} つ保持`;
+  document.getElementById('board-tips').innerHTML=tips;
+}
+
+function renderValueBoard(){
+  const el=document.getElementById('value-board');
+  if(!el)return; el.innerHTML='';
+  for(let r=0;r<8;r++)for(let c=0;c<8;c++){
+    const v=VALUE_MAP[r][c];
+    const div=document.createElement('div');
+    div.style.cssText='display:flex;align-items:center;justify-content:center;font-size:7px;font-family:Space Mono,monospace;font-weight:700;';
+    let bg,col;
+    if(v>=100){bg='rgba(200,240,100,0.3)';col='#c8f064';}
+    else if(v<=-20){bg='rgba(240,100,100,0.3)';col='#f06464';}
+    else if(v>=10){bg='rgba(100,160,240,0.3)';col='#64a0f0';}
+    else{bg='#1a2a1a';col='#688068';}
+    div.style.background=bg; div.style.color=col; div.textContent=v;
+    el.appendChild(div);
+  }
+}
+
+function setStatus(msg,cls=''){
+  // status-msgは非表示、試し置き・AI思考中のみターン欄に反映
+  const turn=document.getElementById('turn-indicator');
+  if(cls==='trial'||cls==='thinking'){
+    if(typeof msg==='string') turn.innerHTML=`<span class="current">${msg}</span>`;
+    else turn.innerHTML=msg;
+  }
+  // win/lose/drawはresult overlayで表示するので何もしない
+}
+
+// ========================================
+// GAME FLOW
+// ========================================
+function playerMove(r,c){
+  if(gameOver)return;
+  if(playerColor!==null&&currentTurn!==playerColor)return; // AI対戦中は相手番に置けない
+  const color=playerColor===null?currentTurn:playerColor; // 両対局モードはcurrentTurnで置く
+  if(!getFlips(board,r,c,color).length)return;
+  trialCell=null;
+  hintActive=false; hintScores=[];
+  applyMove(r,c,color);
+  afterMove();
+}
+
+function exitTrialMode(){
+  trialMode=false; trialCell=null;
+  const btn=document.getElementById('trial-btn');
+  btn.classList.remove('active'); btn.innerHTML='<span class="act-icon">🔍</span>試し置き';
+  document.getElementById('trial-banner').classList.remove('active');
+}
+
+function applyMove(r,c,color){
+  const flips=makeMove(board,r,c,color);
+  moveHistory.push({r,c,color,flips});
+  reviewStates.push(copyBoard(board));
+  reviewMoves.push({r,c,color});
+
+  renderBoard();
+  const stone=document.getElementById('board').children[r*8+c]?.querySelector('.stone');
+  if(stone)stone.classList.add('place');
+
+  const pos=COLS[c]+(r+1);
+  const item=document.createElement('div');
+  item.className='history-item';
+  item.innerHTML=`<span class="move-num">${moveHistory.length}</span>
+    <div class="move-stone" style="background:${color===BLACK?'#1a1a1a':'#f0f0e8'};border:1px solid #555"></div>
+    <span class="move-pos">${pos}</span>
+    <span class="move-flipped">+${flips}枚</span>`;
+  const hl=document.getElementById('history-list');
+  hl.appendChild(item);
+  item.scrollIntoView({behavior:'smooth',block:'nearest'});
+}
+
+function afterMove(){
+  currentTurn=3-currentTurn;
+  const legal=getLegalMoves(board,currentTurn);
+
+  if(!legal.length){
+    if(!getLegalMoves(board,3-currentTurn).length){endGame();return;}
+    setStatus(`${currentTurn===BLACK?'黒':'白'} はパス`);
+    currentTurn=3-currentTurn;
+    renderBoard();
+    if(playerColor!==null&&currentTurn!==playerColor)setTimeout(aiThink,600);
+    return;
+  }
+
+  renderBoard();
+  gameHistory.push({board:copyBoard(board),...countStones(board),turn:currentTurn});
+
+  if(playerColor===null){
+    // 両対局モード：常にプレイヤーが打つ
+    const name=currentTurn===BLACK?'黒':'白';
+    setStatus(`${name}の番です`);
+  } else if(currentTurn!==playerColor&&!gameOver){
+    setStatus('AI が考えています<span class="thinking-dots"><span></span><span></span><span></span></span>','thinking');
+    setTimeout(aiThink,500+Math.random()*300);
+  } else {
+    setStatus('あなたの番です');
+  }
+}
+
+function aiThink(){
+  if(gameOver)return;
+  const result=getBestMove(board,currentTurn,getDepth(aiLevel));
+  if(!result?.move){afterMove();return;}
+  applyMove(result.move[0],result.move[1],currentTurn);
+  afterMove();
+}
+
+function endGame(){
+  gameOver=true;
+  const{black,white}=countStones(board);
+  const my=playerColor===BLACK?black:white;
+  const op=playerColor===BLACK?white:black;
+  const cls=my>op?'win':my<op?'lose':'draw';
+  const txt=my>op?'勝利！':my<op?'敗北...':'引き分け';
+
+  document.getElementById('result-title').textContent=txt;
+  document.getElementById('result-title').className='result-title '+cls;
+  document.getElementById('result-score').textContent=`黒: ${black} — 白: ${white}`;
+  document.getElementById('result-overlay').classList.add('active');
+  setStatus(`ゲーム終了 — 黒: ${black} 白: ${white}`,cls);
+  updateGameSummary(black,white,my>op);
+}
+
+function updateGameSummary(black,white,won){
+  const corners=[[0,0],[0,7],[7,0],[7,7]];
+  const pc=corners.filter(([r,c])=>board[r][c]===playerColor).length;
+  document.getElementById('game-summary').innerHTML=`
+    <strong style="color:var(--white)">${won?'🏆 勝利':black===white?'🤝 引き分け':'😞 敗北'}</strong><br>
+    最終スコア：黒 ${black} — 白 ${white}<br>
+    総手数：${moveHistory.length} 手 / 獲得した角：${pc} 個<br>
+    <span style="color:${won?'var(--accent2)':'var(--danger)'}">
+    ${won?'棋譜タブで好手を確認してさらに強化しましょう。':'棋譜タブで悪手を確認して次に活かしましょう。'}
+    </span>`;
+  drawEvalChart();
+}
+
+function drawEvalChart(){
+  const canvas=document.getElementById('eval-chart');
+  const ctx=canvas.getContext('2d');
+  const w=canvas.width,h=canvas.height;
+  ctx.clearRect(0,0,w,h);
+  if(gameHistory.length<2)return;
+  ctx.strokeStyle='#2a4a2a';ctx.lineWidth=1;
+  ctx.beginPath();ctx.moveTo(0,h/2);ctx.lineTo(w,h/2);ctx.stroke();
+  const scores=gameHistory.map(s=>{
+    let score=0;
+    for(let r=0;r<8;r++)for(let c=0;c<8;c++){
+      if(s.board[r][c]===playerColor)score+=VALUE_MAP[r][c];
+      else if(s.board[r][c]===3-playerColor)score-=VALUE_MAP[r][c];
+    }
+    return score;
+  });
+  const max=Math.max(...scores.map(Math.abs),50);
+  ctx.strokeStyle='#c8f064';ctx.lineWidth=2;
+  ctx.beginPath();
+  scores.forEach((s,i)=>{
+    const x=(i/(scores.length-1))*w;
+    const y=h/2-(s/max)*(h/2-8);
+    i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);
+  });
+  ctx.stroke();
+}
+
+// ========================================
+// HINT
+// ========================================
+function requestHint(){
+  if(gameOver)return;
+  if(playerColor!==null&&currentTurn!==playerColor)return;
+  exitTrialMode();
+  calcHintScores();
+  hintActive=true;
+  renderBoard();
+  if(hintScores.length){
+    const best=hintScores[0];
+    const pos=COLS[best.c]+(best.r+1);
+    setStatus(`💡 最善手: ${pos} — ${getMoveReason(best.r,best.c)}`);
+    setTimeout(()=>{hintActive=false;renderBoard();},5000);
+  }
+}
+
+// ========================================
+// UNDO
+// ========================================
+function undoMove(){
+  if(gameOver||reviewStates.length<=1)return;
+
+  if(playerColor===null){
+    // 両対局モード：1手だけ戻す
+    if(reviewStates.length<2)return;
+    reviewStates.pop();
+    reviewMoves.pop();
+    moveHistory.pop();
+    board=copyBoard(reviewStates[reviewStates.length-1]);
+    currentTurn=3-currentTurn;
+  } else {
+    // AI対戦：自分の手＋AIの手の2手セットで戻す
+    // ただし序盤でAIがまだ1手しか打っていない場合は1手のみ
+    const steps=reviewStates.length>2?2:1;
+    for(let i=0;i<steps;i++){
+      if(reviewStates.length<=1)break;
+      reviewStates.pop();
+      reviewMoves.pop();
+      moveHistory.pop();
+    }
+    board=copyBoard(reviewStates[reviewStates.length-1]);
+    currentTurn=playerColor; // 必ず自分の番に戻す
+  }
+
+  gameOver=false;
+  hintActive=false; hintScores=[];
+  trialCell=null;
+  gameHistory=gameHistory.slice(0,reviewStates.length-1);
+
+  // 棋譜UIを更新
+  const hl=document.getElementById('history-list');
+  hl.innerHTML='';
+  moveHistory.forEach((m,i)=>{
+    const pos=COLS[m.c]+(m.r+1);
+    const item=document.createElement('div');
+    item.className='history-item';
+    item.innerHTML=`<span class="move-num">${i+1}</span>
+      <div class="move-stone" style="background:${m.color===BLACK?'#1a1a1a':'#f0f0e8'};border:1px solid #555"></div>
+      <span class="move-pos">${pos}</span>
+      <span class="move-flipped">+${m.flips}枚</span>`;
+    hl.appendChild(item);
+  });
+
+  setStatus('↩ 一手戻しました');
+  renderBoard();
+}
+
+// ========================================
+// NEW GAME
+// ========================================
+function startNewGame(){
+  exitTrialMode();
+  hintActive=false; hintScores=[];
+  initBoard();
+  const sel=document.getElementById('player-color').value;
+  playerColor=sel==='black'?BLACK:sel==='white'?WHITE:null; // null=両対局モード
+  document.getElementById('history-list').innerHTML='';
+  setStatus('ゲーム開始！');
+  renderBoard();
+  if(playerColor===WHITE){
+    setStatus('AI が考えています<span class="thinking-dots"><span></span><span></span><span></span></span>','thinking');
+    setTimeout(aiThink,800);
+  }
+}
+
+// ========================================
+// JOSEKI
+// ========================================
+const JOSEKI_DATA={
+  tiger:{name:'虎定石',desc:'最もよく使われる定石。黒がD3に打ち、白がバランスよく応じる形。中央の制圧を重視し、序盤から辺や角を意識した展開。初中級者が最初に覚えるべき定石です。',
+    moves:'D3→C5→F6→E3→C3→D6 の順で展開。白は反撃の機会を伺いながら盤面を広げます。',
+    boards:[{label:'STEP 1: 初手',marks:[[2,3]],board:[[3,3,'w'],[3,4,'b'],[4,3,'b'],[4,4,'w']]},
+            {label:'STEP 2: 3手目',marks:[[2,4]],board:[[2,3,'b'],[3,3,'w'],[3,4,'b'],[4,3,'b'],[4,4,'w'],[3,2,'b']]}]},
+  rose:{name:'薔薇定石',desc:'積極的に角を狙う攻撃的な定石。上手く決まれば大きな石差がつく中級者以上向け。',
+    moves:'C4→D3→C5→E6→F5→F4→E3 と展開し、辺の制圧を狙います。',
+    boards:[{label:'展開',marks:[[2,3],[4,2]],board:[[3,3,'w'],[3,4,'b'],[4,3,'b'],[4,4,'w']]}]},
+  snake:{name:'蛇定石',desc:'縦横に石が連なる「蛇」形を作る定石。終盤に確定石が多くなりやすい。',
+    moves:'辺に沿って石を展開し、相手の着手を制限しながら確定石を作ります。',
+    boards:[{label:'蛇の形',marks:[[2,3],[3,2],[4,2]],board:[[3,3,'w'],[3,4,'b'],[4,3,'b'],[4,4,'w']]}]},
+  diagonal:{name:'斜め定石',desc:'対角線上に展開する定石。プロ間でもよく使われる。パリティ理解が重要。',
+    moves:'D3→C3→E3→F4→D6 と斜めに展開し、盤面を広く使います。',
+    boards:[{label:'斜め展開',marks:[[2,3],[2,4],[5,5]],board:[[3,3,'w'],[3,4,'b'],[4,3,'b'],[4,4,'w']]}]}
+};
+
+function showJoseki(key){
+  document.querySelectorAll('.joseki-card').forEach(el=>el.classList.remove('active'));
+  document.getElementById('joseki-'+key).classList.add('active');
+  const data=JOSEKI_DATA[key];
+  document.getElementById('joseki-detail-name').textContent=data.name;
+  document.getElementById('joseki-detail-desc').textContent=data.desc;
+  document.getElementById('joseki-moves').innerHTML='<strong style="color:var(--accent2)">手順：</strong>'+data.moves;
+  const boardsEl=document.getElementById('joseki-boards');
+  boardsEl.innerHTML='';
+  data.boards.forEach(bd=>{
+    const wrap=document.createElement('div');wrap.className='mini-board-wrap';
+    wrap.innerHTML=`<div class="mini-board-label">${bd.label}</div>`;
+    const grid=document.createElement('div');grid.className='mini-board';
+    const markSet=new Set(bd.marks.map(([r,c])=>`${r},${c}`));
+    const stoneMap=new Map(bd.board.map(([r,c,col])=>[`${r},${c}`,col]));
+    for(let r=0;r<8;r++)for(let c=0;c<8;c++){
+      const cell=document.createElement('div');const k=`${r},${c}`;
+      if(markSet.has(k)){cell.className='mini-cell mark';cell.textContent='★';}
+      else if(stoneMap.has(k)){cell.className='mini-cell';const s=document.createElement('div');s.className='mini-stone '+stoneMap.get(k);cell.appendChild(s);}
+      else cell.className='mini-cell';
+      grid.appendChild(cell);
+    }
+    wrap.appendChild(grid);boardsEl.appendChild(wrap);
+  });
+  document.getElementById('joseki-detail').classList.add('active');
+}
+
+function loadJosekiToGame(){switchTab('game');startNewGame();}
+
+// ========================================
+// STRATEGY
+// ========================================
+function renderStrategyValueBoard(){
+  const el=document.getElementById('strategy-value-board');
+  if(!el)return; el.innerHTML='';
+  for(let r=0;r<8;r++)for(let c=0;c<8;c++){
+    const v=VALUE_MAP[r][c];
+    const div=document.createElement('div');
+    div.style.cssText='display:flex;align-items:center;justify-content:center;font-size:7px;font-family:Space Mono,monospace;font-weight:700;';
+    let bg,col;
+    if(v>=100){bg='rgba(200,240,100,0.4)';col='#c8f064';}
+    else if(v<=-20){bg='rgba(240,100,100,0.35)';col='#f06464';}
+    else if(v>=10){bg='rgba(100,160,240,0.3)';col='#64a0f0';}
+    else{bg='#1a2a1a';col='#688068';}
+    div.style.background=bg;div.style.color=col;div.textContent=v;
+    el.appendChild(div);
+  }
+}
+
+// ========================================
+// REVIEW
+// ========================================
+function renderReviewBoard(pos){
+  const b=reviewStates[pos]||board;
+  const el=document.getElementById('review-board');
+  el.innerHTML='';const sz='clamp(28px,4.2vw,44px)';
+  for(let r=0;r<8;r++)for(let c=0;c<8;c++){
+    const cell=document.createElement('div');
+    cell.style.cssText=`width:${sz};height:${sz};background:var(--green);display:flex;align-items:center;justify-content:center;`;
+    if(b[r][c]!==EMPTY){
+      const stone=document.createElement('div');
+      stone.style.cssText=`width:80%;height:80%;border-radius:50%;background:radial-gradient(circle at 35% 35%,${b[r][c]===BLACK?'#3a3a3a,#0a0a0a':'#fff,#d0d0c8'});`;
+      cell.appendChild(stone);
+    }
+    if(pos>0&&reviewMoves[pos-1]?.r===r&&reviewMoves[pos-1]?.c===c)cell.style.background='rgba(200,240,100,0.2)';
+    el.appendChild(cell);
+  }
+  updateReviewComment(pos);updateTimeline(pos);
+}
+
+function reviewGo(pos){
+  reviewPos=Math.max(0,Math.min(pos,reviewStates.length-1));
+  renderReviewBoard(reviewPos);
+}
+
+function updateTimeline(current){
+  const track=document.getElementById('timeline-track');
+  track.innerHTML='';
+  reviewMoves.forEach((m,i)=>{
+    const dot=document.createElement('div');
+    dot.className='timeline-dot '+(m.color===BLACK?'b':'w');
+    if(i+1===current)dot.classList.add('current');
+    dot.textContent=i+1;dot.onclick=()=>reviewGo(i+1);
+    track.appendChild(dot);
+  });
+}
+
+function updateReviewComment(pos){
+  const el=document.getElementById('comment-text');
+  if(pos===0){el.textContent='開始局面です。';return;}
+  const mv=reviewMoves[pos-1];if(!mv)return;
+  const pos_str=COLS[mv.c]+(mv.r+1);
+  const colorName=mv.color===BLACK?'黒':'白';
+  const v=VALUE_MAP[mv.r][mv.c];
+  let comment=`${pos}手目: ${colorName} → ${pos_str}\n`;
+  if(v>=100)comment+='🏆 角を取りました！';
+  else if(v<=-20)comment+='⚠ 危険マスへの着手でした。';
+  else if(v>=10)comment+='✓ 辺の好手です。';
+  else{const legal=getLegalMoves(reviewStates[pos-1],mv.color);comment+=`${legal.length} 手の中からこの手を選びました。`;}
+  el.textContent=comment;
+}
+
+function openReview(){
+  switchTab('review');
+  reviewPos=reviewStates.length-1;
+  renderReviewBoard(reviewPos);
+  drawEvalChart();
+}
+
+// ========================================
+// SETTINGS POPUP
+// ========================================
+function openSettings(){
+  document.getElementById('settings-overlay').classList.add('active');
+}
+
+function closeSettingsBtn(){
+  document.getElementById('settings-overlay').classList.remove('active');
+}
+
+function closeSettings(e){
+  // オーバーレイ背景クリックで閉じる
+  if(e.target===document.getElementById('settings-overlay'))
+    closeSettingsBtn();
+}
+
+// ========================================
+// TAB & LAYOUT
+// ========================================
+function switchTab(name){
+  document.querySelectorAll('.panel').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('#panel-game').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b=>b.classList.remove('active'));
+
+  if(name==='game') document.getElementById('panel-game').classList.add('active');
+  else document.getElementById('panel-'+name).classList.add('active');
+  document.getElementById('tab-'+name).classList.add('active');
+
+  if(name==='review'){renderReviewBoard(reviewPos);drawEvalChart();}
+  if(name==='strategy')renderStrategyValueBoard();
+  requestAnimationFrame(adjustLayout);
+}
+
+function adjustLayout(){
+  const fixedTop=document.getElementById('fixed-top');
+  const fh=fixedTop.offsetHeight;
+
+  // 盤面固定エリア
+  const boardFixed=document.getElementById('board-fixed-area');
+  if(boardFixed){boardFixed.style.top=fh+'px';}
+
+  // scrollArea
+  const scrollArea=document.getElementById('board-scroll-area');
+  if(scrollArea&&boardFixed){
+    const bh=boardFixed.offsetHeight;
+    scrollArea.style.position='fixed';
+    scrollArea.style.top=(fh+bh)+'px';
+    scrollArea.style.left='0';
+    scrollArea.style.right='0';
+    scrollArea.style.bottom='0';
+    scrollArea.style.overflowY='auto';
+  }
+
+  // 他パネル
+  ['panel-joseki','panel-strategy','panel-review'].forEach(id=>{
+    const el=document.getElementById(id);
+    if(el){
+      el.style.position='fixed';
+      el.style.top=fh+'px';
+      el.style.left='0'; el.style.right='0'; el.style.bottom='0';
+      el.style.overflowY='auto';
+    }
+  });
+}
+
+// ========================================
+// INIT
+// ========================================
+window.addEventListener('load',()=>{
+  initBoard();
+  playerColor=BLACK;
+  renderBoard();
+  renderStrategyValueBoard();
+  setStatus('「新ゲーム」を押して開始してください');
+  adjustLayout();
+  setTimeout(adjustLayout,400); // フォント読み込み後に再調整
+});
+
+window.addEventListener('resize',adjustLayout);
+</script>
+</body>
+</html>
